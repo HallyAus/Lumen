@@ -1,12 +1,16 @@
 #![windows_subsystem = "windows"]
 mod catalog;
+mod chrome;
 mod depot;
+mod icons;
 mod mesh;
 mod peek;
 mod preview;
 mod shell;
 mod style;
 mod timing;
+mod top;
+mod tree;
 mod viewer;
 mod views;
 use catalog::{basename, home, Pane};
@@ -85,7 +89,7 @@ impl Default for Settings {
             preview: true,
             pins: vec![],
             start: None,
-            width: 365.,
+            width: 0.,
             compact: false,
             manual_preview: false,
             thumbnails: false,
@@ -183,6 +187,8 @@ struct App {
     busy: usize,
     notice: Option<(String, Instant)>,
     logo: egui::TextureHandle,
+    custom_frame: bool,
+    tree: tree::Tree,
     timing: Option<timing::Timing>,
     snapshot: Option<PathBuf>,
     snap_time: Instant,
@@ -214,9 +220,14 @@ impl App {
         let ctx = &cc.egui_ctx;
         style::fonts(ctx);
         style::theme(ctx, prefs.dark);
+        let mut custom_frame = false;
         if let Ok(h) = cc.window_handle() {
             if let RawWindowHandle::Win32(w) = h.as_raw() {
                 unsafe {
+                    custom_frame = chrome::install(HWND(w.hwnd.get() as *mut _));
+                    if !custom_frame {
+                        ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
+                    }
                     let _ = SetWindowSubclass(
                         HWND(w.hwnd.get() as *mut _),
                         Some(paste_shortcut),
@@ -252,9 +263,13 @@ impl App {
             egui::TextureOptions::LINEAR,
         );
         let now = Instant::now();
+        let places = catalog::places();
+        icons::start(ctx.clone(), places.clone());
         Self {
+            custom_frame,
+            tree: tree::Tree::default(),
             prefs,
-            places: catalog::places(),
+            places,
             drives: catalog::drives(),
             tabs: vec![pane],
             left: 0,
@@ -546,6 +561,7 @@ impl App {
             }
             Hidden => {
                 self.prefs.hidden = !self.prefs.hidden;
+                self.tree.invalidate();
                 for p in &mut self.tabs {
                     p.reload()
                 }
@@ -613,6 +629,7 @@ impl App {
             if k(Key::F5) {
                 self.pm().reload();
                 self.drives = catalog::drives();
+                self.tree.invalidate();
                 self.depot.clear();
                 return None;
             }
@@ -760,12 +777,7 @@ impl App {
                         }
                         self.last_type = Instant::now();
                         self.typeahead.push_str(&s.to_lowercase());
-                        if let Some(j) = self
-                            .p()
-                            .items
-                            .iter()
-                            .position(|e| e.lower.starts_with(&self.typeahead))
-                        {
+                        if let Some(j) = self.p().find_prefix(&self.typeahead) {
                             self.pm().select(j, false, false);
                             self.pm().scroll = true
                         }
@@ -787,6 +799,7 @@ impl App {
             }
             if done.refresh {
                 self.depot.clear();
+                self.tree.invalidate();
                 for p in &mut self.tabs {
                     p.reload();
                     if let Some(new) = &done.select {
@@ -843,6 +856,10 @@ impl App {
                 false
             });
             if received {
+                if let Ok(mut out) = fs::File::create_new(path.with_extension("renderer.txt")) {
+                    use std::io::Write;
+                    let _ = writeln!(out, "{}", mesh::gpu_info());
+                }
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             ctx.request_repaint_after(Duration::from_millis(50));
@@ -892,7 +909,11 @@ impl eframe::App for App {
         if let Some(timing) = self.timing.as_mut() {
             timing.update(ctx, &mut self.tabs[self.active], &mut self.depot);
         }
-        self.snapshot(ctx)
+        self.snapshot(ctx);
+        mesh::prune(_frame.gl().map(|g| g.as_ref()));
+    }
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        mesh::shutdown(gl);
     }
 }
 fn main() -> eframe::Result {
@@ -938,6 +959,7 @@ fn main() -> eframe::Result {
         } else {
             "Lumen   ·   File manager"
         })
+        .with_decorations(false)
         .with_icon(icon())
         .with_inner_size(if peek { [960., 720.] } else { [1350., 850.] })
         .with_min_inner_size(if peek { [480., 360.] } else { [740., 480.] })
@@ -945,6 +967,9 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport,
         renderer: eframe::Renderer::Glow,
+        // This is a reactive UI. Submit a new selection as soon as the worker
+        // wakes us, without waiting another refresh interval between stages.
+        vsync: false,
         centered: true,
         ..Default::default()
     };

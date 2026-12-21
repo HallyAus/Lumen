@@ -250,7 +250,12 @@ impl Timing {
                 repeats[REPEATS / 2]
             ));
         }
-        s.push_str("\n## Method\n\nThe app waited for the synthetic Studio directory to load, cleared the preview cache once and then selected files in table order. Timing began immediately before each programmatic selection at the end of a frame. The normal preview pane handled loading on subsequent frames. The 3D viewer can reuse its first default view at the same resolution. A changed camera position or resolution requires another render.\n\nEach capture required the selected file's content in the cache and a visible paint command for its texture, model render or exact text. A unique tag matched the returned frame. The preview region needed at least 32 pixels on each side of a brightness gap of 24 on a scale of 0 to 255. The last column shows the smallest observed gap across all visits. This catches blank previews, without checking every detail. No screenshots were saved.\n\nThe Windows file cache was left intact. The figures exclude startup, directory scanning and pixel analysis. They include the extra screenshot work and do not measure monitor latency or compare against Windows Explorer.\n");
+        s.push_str("\n## Method\n\nThe app waited for the synthetic Studio directory to load, cleared the preview cache once and then selected files in table order. Timing began immediately before each programmatic selection at the end of a frame. The normal preview pane handled loading on subsequent frames. The 3D viewer submits an OpenGL draw callback when available.\n\nEach capture required the selected file's content in the cache and a visible paint command for its texture, model render or exact text. A unique tag matched the returned frame. The preview region needed at least 32 pixels on each side of a brightness gap of 24 on a scale of 0 to 255. The last column shows the smallest observed gap across all visits. This catches blank previews, without checking every detail. No screenshots were saved.\n\nThe Windows file cache was left intact. The figures exclude startup, directory scanning and pixel analysis. They include the extra screenshot work and do not measure monitor latency or compare against Windows Explorer.\n");
+        s.push_str(&format!(
+            "\n## Renderer\n\n{}
+",
+            crate::mesh::gpu_info()
+        ));
         s
     }
 }
@@ -260,8 +265,8 @@ fn painted_region(ctx: &Context, content: &Content) -> Result<Option<Rect>, &'st
         Content::Picture(image, _) => (Some(image.id()), None),
         Content::Text(s) if !s.trim().is_empty() => (None, Some(s.as_str())),
         Content::Model(_) => {
-            // The mesh renderer publishes a named texture only after its
-            // background frame has completed. No texture means still loading.
+            // CPU fallback publishes a texture. The hardware path uses
+            // a paint callback, checked against its completed frame below.
             let manager = ctx.tex_manager();
             let textures = manager.read();
             let id = textures
@@ -272,12 +277,14 @@ fn painted_region(ctx: &Context, content: &Content) -> Result<Option<Rect>, &'st
         }
         _ => return Err("The sample did not produce usable preview data."),
     };
+    let gpu = matches!(content,Content::Model(m) if m.gpu_ready());
     Ok(ctx.graphics(|graphics| {
         graphics
             .get(LayerId::background())?
             .all_entries()
             .find_map(|entry| {
                 let matches = match &entry.shape {
+                    Shape::Callback(c) => gpu && c.callback.is::<eframe::egui_glow::CallbackFn>(),
                     Shape::Text(galley) => Some(galley.galley.text()) == text,
                     Shape::Mesh(m) => Some(m.texture_id) == texture,
                     _ => false,

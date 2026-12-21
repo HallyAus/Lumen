@@ -21,16 +21,16 @@ impl Palette {
     pub fn new(dark: bool) -> Self {
         let c = |a, b| rgb(if dark { b } else { a });
         Self {
-            bg: c(0xffffff, 0x171b23),
-            rail: c(0xf4f6fa, 0x12151d),
-            line: c(0xe4e8f0, 0x2a313e),
-            text: c(0x1b253b, 0xeff4ff),
-            soft: c(0x43516a, 0xc0cadb),
-            muted: c(0x66738b, 0x95a3bd),
-            accent: c(0x4451d4, 0xa4b3ff),
-            active: c(0xe9edff, 0x2c365a),
-            hover: c(0xf1f4fa, 0x232a37),
-            stage: c(0xf6f8fc, 0x10141b),
+            bg: c(0xffffff, 0x202020),
+            rail: c(0xf4f6fa, 0x191919),
+            line: c(0xe6e8eb, 0x373737),
+            text: c(0x202124, 0xf3f3f3),
+            soft: c(0x363b43, 0xdadada),
+            muted: c(0x5c626f, 0xbdbdbd),
+            accent: c(0x0067c0, 0x69c5f8),
+            active: c(0xdceefe, 0x334555),
+            hover: c(0xeff2f5, 0x303030),
+            stage: c(0xf8f9fb, 0x252525),
         }
     }
 }
@@ -38,6 +38,7 @@ pub fn fonts(ctx: &Context) {
     let mut f = FontDefinitions::default();
     for (name, path) in [
         ("ui", "segoeui.ttf"),
+        ("fluent", "SegoeIcons.ttf"),
         ("strong", "seguisb.ttf"),
         ("symbols", "seguisym.ttf"),
         ("cjk", "msyh.ttc"),
@@ -48,7 +49,10 @@ pub fn fonts(ctx: &Context) {
         if let Ok(b) = std::fs::read(std::path::PathBuf::from(dir).join("Fonts").join(path)) {
             f.font_data
                 .insert(name.into(), FontData::from_owned(b).into());
-            if name == "ui" {
+            if name == "fluent" {
+                f.families
+                    .insert(FontFamily::Name("Fluent".into()), vec!["fluent".into()]);
+            } else if name == "ui" {
                 f.families
                     .get_mut(&FontFamily::Proportional)
                     .unwrap()
@@ -59,6 +63,12 @@ pub fn fonts(ctx: &Context) {
                 }
             }
         }
+    }
+    if !f.font_data.contains_key("fluent") {
+        f.families.insert(
+            FontFamily::Name("Fluent".into()),
+            f.families[&FontFamily::Proportional].clone(),
+        );
     }
     egui_phosphor::add_to_fonts(&mut f, egui_phosphor::Variant::Regular);
     let mut titles = f.families[&FontFamily::Proportional].clone();
@@ -86,7 +96,7 @@ pub fn theme(ctx: &Context, dark: bool) {
     v.widgets.hovered.weak_bg_fill = t.active;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0f32, t.accent);
     v.widgets.active.fg_stroke.color = t.accent;
-    v.selection.bg_fill = if dark { rgb(0x454f8d) } else { rgb(0xc6d0ff) };
+    v.selection.bg_fill = if dark { rgb(0x345571) } else { rgb(0xb5defb) };
     v.selection.stroke.color = t.text;
     v.window_corner_radius = CornerRadius::same(12);
     v.menu_corner_radius = CornerRadius::same(9);
@@ -245,7 +255,8 @@ pub fn folder(ui: &Ui, r: Rect) {
     );
 }
 pub fn file_icon(ui: &Ui, r: Rect, e: &Entry, t: Palette) {
-    if e.folder {
+    if r.width() <= 32. && crate::icons::paint(ui, r, if e.folder { "dir" } else { &e.ext }) {
+    } else if e.folder {
         folder(ui, r)
     } else {
         center(
@@ -286,4 +297,15 @@ pub fn focus_all(ui: &Ui, response: &Response, s: &str, n: Option<usize>) {
         )));
         st.store(ui.ctx(), response.id)
     }
+}
+
+/// File workers wake the UI directly on completion. Avoid running a continuous
+/// uncapped frame loop just to animate a loading indicator in the meantime.
+pub fn loading_ring(ui: &Ui, center: Pos2, radius: f32, color: Color32) {
+    let phase = ui.input(|i| i.time as f32) * 5.;
+    let points = (0..=24).map(|i| center + Vec2::angled(phase + i as f32 * 0.18) * radius);
+    ui.painter()
+        .add(Shape::line(points.collect(), Stroke::new(2.4_f32, color)));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(33));
 }

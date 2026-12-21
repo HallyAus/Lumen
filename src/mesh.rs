@@ -18,6 +18,9 @@ use std::{
 };
 use zip::ZipArchive;
 
+mod gpu;
+pub use gpu::{gpu_info, prune, shutdown};
+
 const MAX_FILE: u64 = 128 * 1024 * 1024;
 const MAX_XML: u64 = 192 * 1024 * 1024;
 const MAX_FACES: usize = 1_500_000;
@@ -37,6 +40,9 @@ pub struct Mesh {
     faces: Arc<Vec<Face>>,
     dimensions: Vec3,
     units: &'static str,
+    // The file worker also prepares the interleaved GPU vertex stream. Only
+    // an egui paint callback may allocate or populate OpenGL resources.
+    geometry: Option<Arc<gpu::Geometry>>,
     // The mesh owns the only persistent handle. Refreshing or evicting its
     // depot entry also releases the texture. Rotating never modifies it.
     default_frame: OnceLock<(Frame, egui::TextureHandle)>,
@@ -44,7 +50,13 @@ pub struct Mesh {
 
 impl Mesh {
     pub fn bytes(&self) -> usize {
-        self.faces.capacity() * std::mem::size_of::<Face>() + 4 * MAX_CACHED_PIXELS
+        self.faces.capacity() * std::mem::size_of::<Face>()
+            + self.geometry.as_ref().map_or(0, |g| g.bytes())
+            + 4 * MAX_CACHED_PIXELS
+    }
+
+    pub fn gpu_ready(&self) -> bool {
+        self.geometry.as_ref().is_some_and(|g| g.ready())
     }
 
     fn saved_texture(&self, frame: Frame) -> Option<egui::TextureId> {
@@ -113,13 +125,17 @@ impl Builder {
             faces: Arc::new(self.faces),
             dimensions,
             units: if obj { "units" } else { "mm" },
+            geometry: None,
             default_frame: OnceLock::new(),
         })
     }
 }
 
 pub fn load(path: &Path) -> Result<Mesh> {
-    read_model(path, MAX_FILE, MAX_XML)
+    let mut mesh = read_model(path, MAX_FILE, MAX_XML)?;
+    Arc::get_mut(&mut mesh.faces).unwrap().shrink_to_fit();
+    mesh.geometry = Some(Arc::new(gpu::Geometry::new(&mesh.faces)));
+    Ok(mesh)
 }
 
 /// The grid uses tighter limits so a directory of large assemblies cannot
@@ -131,14 +147,35 @@ pub fn thumbnail(path: &Path, edge: usize) -> Result<Vec<u8>> {
     let mesh = read_model(path, 16 * 1024 * 1024, 48 * 1024 * 1024)?;
     let frame = Frame {
         camera: Camera::default(),
-        size: [edge, edge],
+        size: [edge * 2, edge * 2],
     };
     let image = render(&mesh.faces, frame, &AtomicBool::new(false))?;
-    Ok(image
-        .pixels
-        .into_iter()
-        .flat_map(|pixel| pixel.to_array())
-        .collect())
+    Ok(resolve_thumbnail(&image.pixels, edge))
+}
+
+/// The software raster has opaque fragments and transparent background.
+/// Preserve coverage as alpha and return straight RGB for the texture loader.
+fn resolve_thumbnail(pixels: &[egui::Color32], edge: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(edge * edge * 4);
+    let stride = 2 * edge;
+    for rows in pixels.chunks_exact(2 * stride) {
+        for x in (0..stride).step_by(2) {
+            let mut sum = [0u16; 3];
+            let mut covered = 0u16;
+            for i in [x, x + 1, x + stride, x + stride + 1] {
+                let [r, g, b, a] = rows[i].to_array();
+                if a != 0 {
+                    covered += 1;
+                    sum[0] += r as u16;
+                    sum[1] += g as u16;
+                    sum[2] += b as u16;
+                }
+            }
+            out.extend(sum.map(|n| (n / covered.max(1)) as u8));
+            out.push(((255 * covered + 2) / 4) as u8);
+        }
+    }
+    out
 }
 
 fn read_model(path: &Path, file_limit: u64, xml_limit: u64) -> Result<Mesh> {
@@ -702,10 +739,10 @@ fn material(mut n: Vec3) -> egui::Color32 {
     let light = 0.24 + 0.54 * key + 0.25 * fill;
     let highlight = n.dot(Vec3::new(-0.28, 0.42, 0.863)).max(0.).powi(24);
     let rim = (1. - n.z).clamp(0., 1.).powi(3);
-    let rgb = Vec3::new(15., 30., 41.)
-        + Vec3::new(42., 188., 174.) * light
-        + Vec3::new(110., 65., 70.) * highlight
-        + Vec3::new(25., 39., 52.) * rim;
+    let rgb = Vec3::new(28., 35., 44.)
+        + Vec3::new(140., 148., 156.) * light
+        + Vec3::new(60., 65., 70.) * highlight
+        + Vec3::new(29., 35., 45.) * rim;
     egui::Color32::from_rgb(rgb.x as u8, rgb.y as u8, rgb.z as u8)
 }
 
@@ -922,11 +959,19 @@ pub fn show(ui: &mut egui::Ui, mesh: &Mesh, view: &mut View) {
         view.camera.yaw += d.x * 0.012;
         view.camera.tilt += d.y * 0.012;
     } else if response.dragged() {
-        view.camera.pan = (view.camera.pan + d / rect.size()).clamp(vec2(-4., -4.), vec2(4., 4.));
+        let limit = egui::Vec2::splat(0.48 * view.camera.zoom + 0.48);
+        view.camera.pan = (view.camera.pan + d / rect.size()).clamp(-limit, limit);
     }
     if response.hovered() {
         let zoom = ui.input(|i| (i.raw_scroll_delta.y * 0.0035).exp() * i.zoom_delta());
-        view.camera.zoom = (view.camera.zoom * zoom).clamp(0.2, 12.);
+        if zoom != 1. {
+            let before = view.camera.zoom;
+            view.camera.zoom = (before * zoom).clamp(0.2, 64.);
+            if let Some(mouse) = response.hover_pos() {
+                let focus = (mouse - rect.center()) / rect.size();
+                view.camera.pan = focus + (view.camera.pan - focus) * (view.camera.zoom / before);
+            }
+        }
         ui.ctx().set_cursor_icon(if response.dragged() {
             egui::CursorIcon::Grabbing
         } else {
@@ -965,7 +1010,32 @@ pub fn show(ui: &mut egui::Ui, mesh: &Mesh, view: &mut View) {
                 };
             }
         }
-        let reserved = if size.x >= 380. { 160. } else { 50. };
+        let mut reserved = if size.x >= 380. { 160. } else { 50. };
+        if size.x >= 450. {
+            let half_pi = std::f32::consts::FRAC_PI_2;
+            for (min_width, label, yaw, tilt) in [
+                (450., "Right", -half_pi, -half_pi),
+                (540., "Left", half_pi, -half_pi),
+                (610., "Rear", std::f32::consts::PI, -half_pi),
+                (685., "Bottom", 0., std::f32::consts::PI),
+            ] {
+                if size.x < min_width {
+                    break;
+                }
+                let width = if label == "Bottom" { 68. } else { 54. };
+                reserved += width + 5.;
+                if ui
+                    .put(box_at(reserved - 3., width), egui::Button::new(label))
+                    .clicked()
+                {
+                    view.camera = Camera {
+                        yaw,
+                        tilt,
+                        ..Camera::default()
+                    };
+                }
+            }
+        }
         let text = painter.with_clip_rect(Rect::from_min_max(
             bounds.min,
             bounds.max - vec2(reserved, 0.),
@@ -992,13 +1062,54 @@ pub fn show(ui: &mut egui::Ui, mesh: &Mesh, view: &mut View) {
     }
     let dark = ui.visuals().dark_mode;
     let bg = if dark {
-        Color32::from_rgb(19, 28, 34)
+        Color32::from_rgb(32, 32, 32)
     } else {
-        Color32::from_rgb(237, 244, 246)
+        Color32::from_rgb(248, 249, 251)
     };
     painter.rect_filled(rect, 7., bg);
-    let res = if response.dragged() { 1.0 } else { 1.75 };
-    let factor = (ui.ctx().pixels_per_point() * res).min(1600. / rect.size().max_elem());
+    let queued = mesh
+        .geometry
+        .as_ref()
+        .is_some_and(|g| gpu::queue(&painter, rect, g, view.camera));
+    if !queued {
+        show_software(ui, mesh, view, &painter, rect, muted);
+    }
+    if rect.size().min_elem() >= 155. {
+        let centre = rect.left_bottom() + vec2(33., -33.);
+        for (axis, label, colour) in [
+            (Vec3::X, "X", Color32::from_rgb(213, 87, 89)),
+            (Vec3::Y, "Y", Color32::from_rgb(45, 164, 110)),
+            (Vec3::Z, "Z", Color32::from_rgb(67, 141, 218)),
+        ] {
+            let screen = view.camera.rotation() * axis;
+            let dir = vec2(screen.x, -screen.y);
+            if dir.length() > 0.15 {
+                painter.line_segment([centre, centre + 17. * dir], (1.7, colour));
+                painter.text(
+                    centre + 24. * dir,
+                    Align2::CENTER_CENTER,
+                    label,
+                    FontId::proportional(10.),
+                    colour,
+                );
+            }
+        }
+    }
+}
+
+fn show_software(
+    ui: &egui::Ui,
+    mesh: &Mesh,
+    view: &mut View,
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    muted: egui::Color32,
+) {
+    use egui::{pos2, vec2, Align2, Color32, FontId, Rect};
+    let cap = (8_388_608.0_f32 / rect.area().max(1.)).sqrt();
+    let factor = (ui.ctx().pixels_per_point() * 1.5)
+        .min(cap)
+        .min(4096. / rect.size().max_elem());
     let size = (rect.size() * factor).round().max(vec2(1., 1.));
     let frame = Frame {
         camera: view.camera,
@@ -1028,27 +1139,6 @@ pub fn show(ui: &mut egui::Ui, mesh: &Mesh, view: &mut View) {
             FontId::proportional(13.),
             muted,
         );
-    }
-    if rect.size().min_elem() >= 155. {
-        let centre = rect.left_bottom() + vec2(33., -33.);
-        for (axis, label, colour) in [
-            (Vec3::X, "X", Color32::from_rgb(213, 87, 89)),
-            (Vec3::Y, "Y", Color32::from_rgb(45, 164, 110)),
-            (Vec3::Z, "Z", Color32::from_rgb(67, 141, 218)),
-        ] {
-            let screen = view.camera.rotation() * axis;
-            let dir = vec2(screen.x, -screen.y);
-            if dir.length() > 0.15 {
-                painter.line_segment([centre, centre + 17. * dir], (1.7, colour));
-                painter.text(
-                    centre + 24. * dir,
-                    Align2::CENTER_CENTER,
-                    label,
-                    FontId::proportional(10.),
-                    colour,
-                );
-            }
-        }
     }
 }
 
@@ -1236,4 +1326,14 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         assert!(render(&faces, frame, &stop).is_err());
     }
+}
+
+#[test]
+fn thumbnail_coverage_does_not_add_a_black_fringe() {
+    use egui::Color32;
+    let fg = Color32::from_rgb(120, 150, 170);
+    let bg = Color32::TRANSPARENT;
+    assert_eq!(resolve_thumbnail(&[fg, bg, bg, bg], 1), [120, 150, 170, 64]);
+    assert_eq!(resolve_thumbnail(&[fg; 4], 1), [120, 150, 170, 255]);
+    assert_eq!(resolve_thumbnail(&[bg; 4], 1), [0, 0, 0, 0]);
 }

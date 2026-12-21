@@ -136,7 +136,7 @@ fn recursive_search_text_focus_and_recycle_confirmation() {
 #[test]
 fn mouse_select_then_space_and_rename_cancel() {
     let mut t = UiTest::new();
-    let pos = egui::pos2(348., 208.);
+    let pos = egui::pos2(348., 138.);
     for pressed in [true, false] {
         t.frame(
             vec![

@@ -1,5 +1,5 @@
 use super::{
-    catalog::{basename, date, size},
+    catalog::{date, size},
     depot::{Content, Key},
     mesh,
     style::*,
@@ -23,15 +23,16 @@ impl App {
         let y = r.top();
         let Some(e) = p.entry() else {
             if large {
+                self.caption(ui, t, rect(x, y, w - 138., 40.));
                 center(ui, r, "Opening…", 15., t.soft);
                 return;
             }
-            let rr = rect(x + 15., y + 9., w - 30., 34.);
-            text(ui, rr, "Preview", bold(15.), t.text);
+            let rr = rect(x + 15., y, w - 30., 34.);
+            text(ui, rr, "Preview", bold(13.5), t.text);
             if tool(
                 ui,
                 t,
-                rect(r.right() - 42., y + 9., 30., 30.),
+                rect(r.right() - 39., y + 3., 28., 28.),
                 ic::X,
                 "Hide preview   Alt+P",
                 false,
@@ -40,7 +41,7 @@ impl App {
                 *a = Action::TogglePreview
             }
             let m = r.center();
-            ui.painter().circle_filled(m - vec2(0., 42.), 36., t.active);
+            ui.painter().circle_filled(m - vec2(0., 42.), 36., t.hover);
             center(
                 ui,
                 Rect::from_center_size(m - vec2(0., 42.), vec2(60., 60.)),
@@ -64,6 +65,119 @@ impl App {
             );
             return;
         };
+        let window_buttons =
+            if large && self.custom_frame && !ui.input(|i| i.viewport().fullscreen == Some(true)) {
+                3. * 46.
+            } else {
+                0.
+            };
+        let standalone = large && self.peek && window_buttons > 0.;
+        let controls = r.right() - window_buttons + if standalone { 37. } else { 0. };
+        let height = if large { 43. } else { 34. };
+        let cy = y + height / 2.;
+        let mut previous = false;
+        let mut next = false;
+        if large {
+            line(ui, rect(x, y, w, height), t.rail);
+            self.caption(ui, t, rect(x + 40., y, controls - x - 210., height));
+            previous = tool(
+                ui,
+                t,
+                rect(controls - 157., cy - 15., 30., 30.),
+                ic::CARET_LEFT,
+                "Previous file",
+                false,
+                p.current != Some(0),
+            );
+            next = tool(
+                ui,
+                t,
+                rect(controls - 122., cy - 15., 30., 30.),
+                ic::CARET_RIGHT,
+                "Next file",
+                false,
+                p.current.unwrap() + 1 < p.items.len(),
+            );
+        }
+        if previous || next {
+            self.tabs[self.active].step(if next { 1 } else { -1 }, false);
+            return;
+        }
+        file_icon(ui, rect(x + 13., cy - 9., 18., 18.), e, t);
+        let title = rect(
+            x + 39.,
+            y,
+            controls - x - if large { 215. } else { 154. },
+            height,
+        );
+        text(
+            ui,
+            title,
+            &e.name,
+            bold(if large { 14.5 } else { 13.5 }),
+            t.text,
+        );
+        if !large {
+            ui.interact(title, Id::new("preview file"), Sense::hover())
+                .on_hover_text(e.path.display().to_string());
+        }
+        if tool(
+            ui,
+            t,
+            rect(
+                controls - if large { 86. } else { 108. },
+                cy - 14.,
+                28.,
+                28.,
+            ),
+            ic::ARROW_SQUARE_OUT,
+            "Open   Enter",
+            false,
+            true,
+        ) {
+            *a = Action::Open
+        }
+        if !large
+            && tool(
+                ui,
+                t,
+                rect(controls - 74., cy - 14., 28., 28.),
+                ic::ARROWS_OUT_SIMPLE,
+                "Quick preview   Space",
+                false,
+                true,
+            )
+        {
+            *a = Action::Quick
+        }
+        if !standalone
+            && tool(
+                ui,
+                t,
+                rect(controls - if large { 49. } else { 39. }, cy - 14., 28., 28.),
+                if large && !self.peek {
+                    ic::ARROWS_IN_SIMPLE
+                } else {
+                    ic::X
+                },
+                if large && !self.peek {
+                    "Back to files   Esc"
+                } else if large {
+                    "Close preview   Esc"
+                } else {
+                    "Hide preview   Alt+P"
+                },
+                false,
+                true,
+            )
+        {
+            *a = if large {
+                Action::Quick
+            } else {
+                Action::TogglePreview
+            }
+        }
+        line(ui, rect(x, y + height - 1., w, 1.), t.line);
         let view = &mut self.view;
         let key = Key::new(e, 0, false, self.prefs.hidden);
         if view.key.as_ref() != Some(&key) {
@@ -78,121 +192,23 @@ impl App {
         } else {
             Key::new(e, view.page, false, self.prefs.hidden)
         };
-        let mut top = y + 50.;
-        if large {
-            line(ui, rect(x, y, w, 60.), t.rail);
-            file_icon(ui, rect(x + 18., y + 17., 27., 27.), e, t);
-            text(
-                ui,
-                rect(x + 59., y + 5., w - 222., 29.),
-                &e.name,
-                bold(17.),
-                t.text,
-            );
-            text(
-                ui,
-                rect(x + 59., y + 30., w - 222., 21.),
-                &format!(
-                    "{}   ·   {}    ·    {}",
-                    e.kind(),
-                    size(e.len),
-                    date(e.modified)
-                ),
-                font(12.5),
-                t.muted,
-            );
-            if tool(
-                ui,
-                t,
-                rect(r.right() - 164., y + 13., 34., 34.),
-                ic::CARET_LEFT,
-                "Previous file",
-                false,
-                p.current != Some(0),
-            ) {
-                self.tabs[self.active].step(-1, false);
-                return;
-            }
-            if tool(
-                ui,
-                t,
-                rect(r.right() - 126., y + 13., 34., 34.),
-                ic::CARET_RIGHT,
-                "Next file",
-                false,
-                p.current.unwrap() + 1 < p.items.len(),
-            ) {
-                self.tabs[self.active].step(1, false);
-                return;
-            }
-            if tool(
-                ui,
-                t,
-                rect(r.right() - 88., y + 13., 34., 34.),
-                ic::ARROW_SQUARE_OUT,
-                "Open file   Enter",
-                false,
-                true,
-            ) {
-                *a = Action::Open
-            }
-            if tool(
-                ui,
-                t,
-                rect(r.right() - 47., y + 13., 34., 34.),
-                ic::X,
-                "Close   Esc",
-                false,
-                true,
-            ) {
-                *a = Action::Quick
-            }
-            top = y + 61.;
-        } else {
-            text(
-                ui,
-                rect(x + 18., y + 6., w - 120., 37.),
-                "Preview",
-                bold(15.),
-                t.text,
-            );
-            if tool(
-                ui,
-                t,
-                rect(r.right() - 78., y + 9., 31., 31.),
-                ic::ARROWS_OUT_SIMPLE,
-                "Quick preview   Space",
-                false,
-                true,
-            ) {
-                *a = Action::Quick
-            }
-            if tool(
-                ui,
-                t,
-                rect(r.right() - 42., y + 9., 30., 30.),
-                ic::X,
-                "Hide preview   Alt+P",
-                false,
-                true,
-            ) {
-                *a = Action::TogglePreview
-            }
-        }
-        let pad = if large { 8. } else { 16. };
-        let footer = if large {
-            8.
-        } else {
-            (r.height() * 0.36).clamp(110., 200.)
-        };
-        let stage = rect(
-            x + pad,
-            top,
-            w - pad * 2.,
-            (r.bottom() - top - footer).max(92.),
+        let top = y + height;
+        let footer = if large { 0. } else { 64. };
+        let stage = rect(x + 1., top, w - 1., (r.bottom() - top - footer).max(52.));
+        line(
+            ui,
+            stage,
+            if self.prefs.dark {
+                rgb(0x202020)
+            } else {
+                t.stage
+            },
         );
-        ui.painter().rect_filled(stage, 9., t.stage);
-        let mut body = child(ui, "preview body", stage.shrink(7.));
+        let mut body = child(
+            ui,
+            "preview body",
+            stage.shrink(if e.kind() == "Model" { 2. } else { 9. }),
+        );
         let mut detail = String::new();
         let manual = self.prefs.manual_preview && !large;
         let content = if manual {
@@ -217,10 +233,7 @@ impl App {
                 }
             }
             None => {
-                body.put(
-                    Rect::from_center_size(stage.center(), vec2(32., 32.)),
-                    Spinner::new().color(t.accent),
-                );
+                loading_ring(&body, stage.center(), 13., t.accent);
             }
             Some(Content::Picture(img, pages)) => {
                 let bar = rect(
@@ -401,58 +414,37 @@ impl App {
             }
         }
         if !large {
-            let below = stage.bottom() + 10.;
-            let rr = rect(x + 18., below, w - 36., 33.);
-            text(ui, rr, &e.name, bold(16.), t.text);
-            ui.interact(rr, Id::new("preview name"), Sense::hover())
-                .on_hover_text(e.path.display().to_string());
-            let mut desc = e.kind().to_owned();
-            if !e.ext.is_empty() {
-                desc = format!("{}   ·   {}", e.ext.to_uppercase(), size(e.len))
+            let below = stage.bottom();
+            line(ui, rect(x, below, w, 1.), t.line);
+            let desc = if e.folder {
+                "File folder".to_string()
+            } else if e.ext.is_empty() {
+                format!("{}   ·   {}", e.kind(), size(e.len))
+            } else {
+                format!("{}   ·   {}", e.ext.to_uppercase(), size(e.len))
+            };
+            if !detail.is_empty() {
+                detail = format!("   ·   {detail}")
             }
-            let mut off = below + 35.;
-            for (label, value) in [
-                ("Type", desc),
-                ("Modified", date(e.modified)),
-                ("Preview", detail),
-                (
-                    "Location",
-                    e.path.parent().map(basename).unwrap_or_default(),
-                ),
-            ] {
-                if value.is_empty() || off + 23. > r.bottom() - 49. {
-                    continue;
-                }
-                text(ui, rect(x + 18., off, 74., 24.), label, font(13.), t.muted);
-                text(
-                    ui,
-                    rect(x + 98., off, w - 110., 24.),
-                    &value,
-                    font(13.),
-                    t.soft,
-                );
-                off += 24.;
-            }
-            let open = rect(x + 17., r.bottom() - 46., w - 77., 33.);
-            let res = ui
-                .interact(open, Id::new("open item"), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand);
-            ui.painter()
-                .rect_filled(open, 7., if res.hovered() { t.active } else { t.hover });
-            center(
+            text(
                 ui,
-                open,
-                if e.folder { "Open folder" } else { "Open file" },
-                14.,
-                t.accent,
+                rect(x + 15., below + 6., w - 65., 24.),
+                &format!("{desc}{detail}"),
+                font(13.),
+                t.soft,
             );
-            if res.clicked() {
-                *a = Action::Open
-            }
+            let date_text = format!("Modified   {}", date(e.modified));
+            text(
+                ui,
+                rect(x + 15., below + 28., w - 62., 24.),
+                &date_text,
+                font(12.5),
+                t.muted,
+            );
             if tool(
                 ui,
                 t,
-                rect(r.right() - 50., r.bottom() - 46., 34., 33.),
+                rect(r.right() - 45., below + 15., 32., 32.),
                 ic::INFO,
                 "Properties   Alt+Enter",
                 false,

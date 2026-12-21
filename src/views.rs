@@ -14,138 +14,36 @@ impl App {
         let h = b.height();
         let w = b.width();
         let split = self.right.is_some();
-        let side = if self.prefs.sidebar && w >= 900. {
-            200.
+        let side = if self.prefs.sidebar && w >= 860. {
+            (w * 0.158).clamp(181., 246.)
         } else {
             0.
         };
-        let top = 52.;
-        let nav = 55.;
-        let status = 31.;
-        let bar = 49.;
-        let min_files = if split { 572. } else { 347. };
-        let preview = if self.prefs.preview && (w - side - min_files) > 258. {
-            self.prefs.width.min(w - side - min_files).max(258.)
+        let top = crate::top::TITLE;
+        let nav = crate::top::ADDRESS;
+        let status = 28.;
+        let min_files = if split { 540. } else { 339. };
+        let desired = if self.prefs.width < 1. || self.prefs.width == 365. {
+            ((w - side) * 0.405).clamp(360., 880.)
+        } else {
+            self.prefs.width
+        };
+        let preview = if self.prefs.preview && w - side - min_files >= 260. {
+            desired.min(w - side - min_files).max(258.)
         } else {
             0.
         };
         let right = w - preview;
-        line(ui, rect(0., 0., w, top), t.rail);
-        paint_image(ui, self.logo.id(), rect(17., 10., 32., 32.));
-        text(ui, rect(57., 0., 92., top), "Lumen", bold(21.), t.text);
-        if tool(
-            ui,
-            t,
-            rect(150., 10., 32., 32.),
-            ic::SIDEBAR,
-            "Sidebar   Ctrl+B",
-            false,
-            true,
-        ) {
-            self.prefs.sidebar = !self.prefs.sidebar;
-            self.save()
-        }
-        let space = w - 323.;
-        let tabw = ((space - 42.) / self.tabs.len() as f32).clamp(126., 206.);
-        let mut strip = child(ui, "tabs", rect(199., 4., space, top - 4.));
-        ScrollArea::horizontal()
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(&mut strip, |ui| {
-                ui.spacing_mut().item_spacing.x = 3.;
-                ui.horizontal(|ui| {
-                    for (i, p) in self.tabs.iter().enumerate() {
-                        let (r, res) = ui.allocate_exact_size(vec2(tabw, 48.), Sense::click());
-                        let is = i == self.active;
-                        let close = rect(r.right() - 30., r.top() + 12., 22., 23.);
-                        if is || res.hovered() || self.right == Some(i) || self.left == i {
-                            let fill = if is { t.bg } else { t.line };
-                            ui.painter().rect_filled(r.shrink2(vec2(0., 3.)), 8., fill);
-                            if is {
-                                line(ui, rect(r.left(), r.bottom() - 13., r.width(), 13.), fill)
-                            }
-                        }
-                        if is {
-                            ui.painter().rect_filled(
-                                rect(r.left() + 10., r.top() + 4., r.width() - 20., 2.),
-                                1.,
-                                t.accent,
-                            );
-                        }
-                        folder(ui, rect(r.left() + 13., r.top() + 15., 18., 18.));
-                        text(
-                            ui,
-                            rect(r.left() + 39., r.top(), r.width() - 70., r.height()),
-                            &basename(&p.path),
-                            if is { bold(14.) } else { font(14.) },
-                            if is { t.text } else { t.soft },
-                        );
-                        if tool(ui, t, close, ic::X, "Close tab   Ctrl+W", false, true)
-                            || res.middle_clicked()
-                        {
-                            *a = Action::Close(i)
-                        } else if res.clicked() {
-                            *a = Action::Switch(i)
-                        }
-                        res.on_hover_text(p.path.display().to_string());
-                    }
-                    let (r, _) = ui.allocate_exact_size(vec2(37., 44.), Sense::hover());
-                    if tool(
-                        ui,
-                        t,
-                        r.shrink2(vec2(2., 6.)),
-                        ic::PLUS,
-                        "New tab   Ctrl+T",
-                        false,
-                        true,
-                    ) {
-                        *a = Action::Tab(self.p().path.clone())
-                    }
-                });
-            });
-        if tool(
-            ui,
-            t,
-            rect(w - 118., 10., 33., 33.),
-            if self.prefs.dark { ic::SUN } else { ic::MOON },
-            "Change theme",
-            false,
-            true,
-        ) {
-            *a = Action::Theme
-        }
-        if tool(
-            ui,
-            t,
-            rect(w - 80., 10., 33., 33.),
-            ic::QUESTION,
-            "Keyboard shortcuts   F1",
-            false,
-            true,
-        ) {
-            *a = Action::Help
-        }
-        if tool(
-            ui,
-            t,
-            rect(w - 42., 10., 33., 33.),
-            ic::GEAR_SIX,
-            "Settings",
-            false,
-            true,
-        ) {
-            *a = Action::Settings
-        }
-        self.navigation(ui, t, rect(0., top, w, nav), a);
-        let y = top + nav;
+        self.title_row(ui, t, a);
+        let address_end = self.commands(ui, t, a);
+        self.navigation(ui, t, rect(0., top, address_end, nav), a);
+        let start = top + nav;
         let bottom = h - status;
-        line(ui, rect(0., y - 1., w, 1.), t.line);
         if side > 0. {
-            self.sidebar(ui, t, rect(0., y, side, bottom - y), a);
-            line(ui, rect(side - 1., y, 1., bottom - y), t.line)
+            self.sidebar(ui, t, rect(0., start, side, bottom - start), a);
+            line(ui, rect(side - 1., start, 1., bottom - start), t.line);
         }
-        self.toolbar(ui, t, rect(side, y, w - side, bar), a);
-        let start = y + bar;
-        line(ui, rect(side, start - 1., w - side, 1.), t.line);
+        line(ui, rect(0., start - 1., w, 1.), t.line);
         let fw = (right - side) / if split { 2. } else { 1. };
         for (pos, idx) in [Some(self.left), self.right]
             .into_iter()
@@ -306,23 +204,65 @@ impl App {
         }
         text(
             ui,
-            rect(18., bottom, w - 335., status),
+            rect(14., bottom, w - 207., status),
             &s,
             font(12.5),
             t.soft,
         );
-        text(
-            ui,
-            rect(w - 291., bottom, 284., status),
-            "Space   Quick preview       ·       F1   All shortcuts",
-            font(12.5),
-            t.muted,
-        );
+        let mut x = w - 33.;
+        for (glyph, tip, grid) in [
+            (ic::SQUARES_FOUR, "Grid   Ctrl+2", true),
+            (ic::LIST_BULLETS, "Details   Ctrl+1", false),
+        ] {
+            if tool(
+                ui,
+                t,
+                rect(x, bottom + 2., 26., 24.),
+                glyph,
+                tip,
+                self.p().grid == grid,
+                true,
+            ) {
+                self.pm().grid = grid;
+                self.pm().scroll = true;
+                self.prefs.grid = grid;
+                self.save();
+            }
+            x -= 30.;
+        }
+        if self.p().loading() && !self.p().query.is_empty() {
+            if tool(
+                ui,
+                t,
+                rect(x - 4., bottom + 2., 27., 24.),
+                ic::PAUSE,
+                "Stop search",
+                false,
+                true,
+            ) {
+                self.pm().stop()
+            }
+        } else {
+            let s = if self.prefs.manual_preview {
+                "Space to preview"
+            } else if self.p().entry().is_some_and(|e| e.kind() == "Model") {
+                "Space to expand"
+            } else {
+                ""
+            };
+            text(
+                ui,
+                rect(w - 189., bottom, 120., status),
+                s,
+                font(12.),
+                t.muted,
+            );
+        }
     }
     fn navigation(&mut self, ui: &mut Ui, t: Palette, r: Rect, a: &mut Action) {
-        let y = r.top() + 11.;
+        let y = r.top() + 8.;
         let w = r.width();
-        let sw = (w * 0.246).clamp(210., 380.);
+        let sw = (w * 0.244).clamp(146., 370.);
         let p = self.pm();
         for (i, (icon, tip, ok)) in [
             (
@@ -344,7 +284,7 @@ impl App {
             if tool(
                 ui,
                 t,
-                rect(12. + i as f32 * 37., y, 33., 33.),
+                rect(7. + i as f32 * 34., y, 31., 33.),
                 icon,
                 tip,
                 false,
@@ -362,17 +302,22 @@ impl App {
                 }
             }
         }
-        let address = rect(166., y - 1., w - sw - 194., 35.);
-        let search = rect(w - sw - 15., y - 1., sw, 35.);
-        ui.painter().rect_filled(address, 8., t.stage);
-        ui.painter().rect_filled(search, 8., t.stage);
+        let address = rect(148., y, w - sw - 161., 33.);
+        let search = rect(w - sw - 5., y, sw, 33.);
+        let surface = if ui.visuals().dark_mode {
+            rgb(0x2d2d2d)
+        } else {
+            rgb(0xf3f5f7)
+        };
+        ui.painter().rect_filled(address, 5., surface);
+        ui.painter().rect_filled(search, 5., surface);
         ui.painter().rect_stroke(
             address,
-            8.,
+            5.,
             Stroke::new(1.0f32, if p.editing { t.accent } else { t.line }),
             StrokeKind::Inside,
         );
-        let offset = address.left() + 10.;
+        let offset = address.left() + 7.;
         if p.editing {
             let mut sub = child(ui, "address", address.shrink2(vec2(9., 6.)));
             let res = sub.add(
@@ -406,7 +351,7 @@ impl App {
                 .ancestors()
                 .map(|p| (p.to_owned(), basename(p)))
                 .collect::<Vec<_>>();
-            let mut used = 52.;
+            let mut used = 48.;
             let mut keep = 0;
             for (_, s) in &crumbs {
                 let len = (ui
@@ -414,8 +359,8 @@ impl App {
                     .layout_no_wrap(s.clone(), font(14.), t.soft)
                     .size()
                     .x
-                    + 37.)
-                    .min(218.);
+                    + 32.)
+                    .min(220.);
                 if keep > 0 && used + len > address.width() {
                     break;
                 }
@@ -435,7 +380,9 @@ impl App {
                 });
                 x += 33.;
             } else {
-                center(ui, rect(x, y, 22., 33.), ic::HARD_DRIVE, 17., t.muted);
+                if !crate::icons::paint(ui, rect(x + 2., y + 7., 19., 19.), "This PC") {
+                    center(ui, rect(x, y, 22., 33.), ic::DESKTOP, 17., t.muted);
+                }
                 x += 26.
             }
             crumbs.truncate(keep);
@@ -445,7 +392,7 @@ impl App {
                     center(ui, rect(x, y, 18., 33.), ic::CARET_RIGHT, 12., t.muted);
                     x += 18.
                 }
-                let f = if last { bold(14.) } else { font(14.) };
+                let f = if last { bold(13.5) } else { font(13.5) };
                 let len = (ui
                     .painter()
                     .layout_no_wrap(name.clone(), f.clone(), t.text)
@@ -507,11 +454,16 @@ impl App {
             "search",
             rect(search.left() + 36., y + 5., sw - 70., 25.),
         );
+        let hint = if sw > 178. {
+            format!("Search {}", basename(&p.path))
+        } else {
+            "Search".into()
+        };
         let res = inner.add(
             TextEdit::singleline(&mut p.query)
                 .font(font(14.))
                 .frame(false)
-                .hint_text("Search this folder and subfolders")
+                .hint_text(hint)
                 .desired_width(f32::INFINITY),
         );
         if p.focus_search {
@@ -520,7 +472,7 @@ impl App {
         }
         ui.painter().rect_stroke(
             search,
-            8.,
+            5.,
             Stroke::new(1.0f32, if res.has_focus() { t.accent } else { t.line }),
             StrokeKind::Inside,
         );
@@ -544,311 +496,6 @@ impl App {
             p.clear_query()
         }
     }
-    fn toolbar(&mut self, ui: &mut Ui, t: Palette, r: Rect, a: &mut Action) {
-        let y = r.top() + 8.;
-        let n = self.p().selected.len();
-        let mut x = r.left() + 12.;
-        let w = r.width();
-        let rr = rect(x, y, if w > 886. { 116. } else { 37. }, 32.);
-        let res = ui
-            .interact(rr, Id::new("create folder"), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand);
-        ui.painter().rect_filled(
-            rr,
-            7.,
-            if res.hovered() {
-                rgb(0x3442bf)
-            } else {
-                rgb(0x4958d5)
-            },
-        );
-        center(
-            ui,
-            rect(x + 6., y, 25., 32.),
-            ic::FOLDER_PLUS,
-            18.,
-            Color32::WHITE,
-        );
-        if w > 886. {
-            text(
-                ui,
-                rect(x + 35., y, 81., 32.),
-                "New folder",
-                bold(13.5),
-                Color32::WHITE,
-            )
-        }
-        if res.on_hover_text("New folder   Ctrl+Shift+N").clicked() {
-            *a = Action::NewFolder
-        }
-        x = rr.right() + 10.;
-        for (icon, tip, ok, action) in [
-            (ic::SCISSORS, "Cut   Ctrl+X", n > 0, Action::Copy(true)),
-            (ic::COPY, "Copy   Ctrl+C", n > 0, Action::Copy(false)),
-            (ic::CLIPBOARD_TEXT, "Paste   Ctrl+V", true, Action::Paste),
-            (ic::PENCIL_SIMPLE, "Rename   F2", n == 1, Action::Rename),
-            (
-                ic::TRASH,
-                "Move to Recycle Bin   Delete",
-                n > 0,
-                Action::Delete,
-            ),
-            (ic::TERMINAL_WINDOW, "Open terminal", true, Action::Terminal),
-            (
-                ic::PUSH_PIN,
-                "Pin or unpin this folder   Ctrl+D",
-                true,
-                Action::Pin(self.p().path.clone()),
-            ),
-        ] {
-            if x > r.right() - 307. {
-                break;
-            }
-            let on = icon == ic::PUSH_PIN && self.prefs.pins.contains(&self.p().path);
-            if tool(ui, t, rect(x, y, 33., 32.), icon, tip, on, ok) {
-                *a = action
-            }
-            x += 36.;
-        }
-        let mut sub = child(ui, "more", rect(x, y + 1., 48., 32.));
-        sub.menu_button(RichText::new(ic::DOTS_THREE).size(18.), |ui| {
-            ui.set_min_width(200.);
-            for (name, ac) in [
-                ("New text file", Action::NewText),
-                ("New window", Action::Window),
-                ("Copy path", Action::CopyPath),
-                ("Open terminal", Action::Terminal),
-                (
-                    "Pin or unpin this folder",
-                    Action::Pin(self.p().path.clone()),
-                ),
-                ("Show or hide hidden files", Action::Hidden),
-                ("Settings", Action::Settings),
-            ] {
-                if ui.button(name).clicked() {
-                    *a = ac;
-                    ui.close()
-                }
-            }
-        });
-        let mut right = r.right() - 45.;
-        for (i, (icon, tip, active)) in [
-            (
-                ic::SIDEBAR_SIMPLE,
-                "Preview pane   Alt+P",
-                self.prefs.preview,
-            ),
-            (ic::COLUMNS, "Split panes   F9", self.right.is_some()),
-            (ic::SQUARES_FOUR, "Grid   Ctrl+2", self.p().grid),
-            (ic::ROWS, "Details   Ctrl+1", !self.p().grid),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if tool(ui, t, rect(right, y, 34., 32.), icon, tip, active, true) {
-                match i {
-                    0 => *a = Action::TogglePreview,
-                    1 => *a = Action::Split,
-                    _ => {
-                        self.pm().grid = i == 2;
-                        self.pm().scroll = true;
-                        self.prefs.grid = i == 2;
-                        self.save()
-                    }
-                }
-            }
-            right -= 38.;
-            if i == 1 {
-                line(ui, rect(right + 30., y + 6., 1., 21.), t.line);
-                right -= 13.
-            }
-        }
-        let p = self.pm();
-        if p.loading() && !p.query.is_empty() {
-            if tool(
-                ui,
-                t,
-                rect(right - 26., y, 33., 32.),
-                ic::PAUSE,
-                "Stop search",
-                false,
-                true,
-            ) {
-                p.stop()
-            }
-        } else {
-            let mut sub = child(ui, "sort", rect(right - 53., y + 1., 85., 32.));
-            sub.menu_button(
-                format!(
-                    "{}  Sort",
-                    if p.desc {
-                        ic::SORT_DESCENDING
-                    } else {
-                        ic::SORT_ASCENDING
-                    }
-                ),
-                |ui| {
-                    for s in [Sort::Name, Sort::Modified, Sort::Type, Sort::Size] {
-                        if ui.selectable_label(s == p.sort, format!("{s:?}")).clicked() {
-                            p.sort_by(s);
-                            ui.close()
-                        }
-                    }
-                },
-            );
-        }
-    }
-    fn sidebar(&mut self, ui: &mut Ui, t: Palette, r: Rect, a: &mut Action) {
-        line(ui, r, t.rail);
-        let mut inner = child(ui, "sidebar", r.shrink2(vec2(10., 6.)));
-        ScrollArea::vertical().show(&mut inner, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.;
-            let label = |ui: &mut Ui, s: &str| {
-                ui.add_space(7.);
-                let (r, _) = ui.allocate_exact_size(vec2(162., 26.), Sense::hover());
-                text(ui, r.translate(vec2(9., 0.)), s, bold(11.5), t.muted);
-            };
-            let mut pin_this = false;
-            let mut row = |ui: &mut Ui,
-                           path: &PathBuf,
-                           title: &str,
-                           icon: &str,
-                           pin: bool,
-                           free: Option<(u64, u64)>| {
-                let (r, res) = ui.allocate_exact_size(
-                    vec2(ui.available_width(), if free.is_some() { 60. } else { 34. }),
-                    Sense::click(),
-                );
-                let active = *path == self.p().path;
-                if active || res.hovered() {
-                    ui.painter()
-                        .rect_filled(r, 7., if active { t.active } else { t.line });
-                }
-                let c = if active { t.accent } else { t.soft };
-                center(ui, rect(r.left() + 7., r.top(), 26., 34.), icon, 18., c);
-                text(
-                    ui,
-                    rect(r.left() + 40., r.top(), r.width() - 42., 34.),
-                    title,
-                    if active { bold(14.) } else { font(14.) },
-                    c,
-                );
-                if let Some((avail, all)) = free {
-                    let bar = rect(r.left() + 40., r.top() + 32., r.width() - 50., 4.);
-                    ui.painter().rect_filled(bar, 2., t.line);
-                    ui.painter().rect_filled(
-                        rect(
-                            bar.left(),
-                            bar.top(),
-                            bar.width() * (1. - avail as f32 / all as f32),
-                            4.,
-                        ),
-                        2.,
-                        if avail < all / 10 {
-                            rgb(0xd45057)
-                        } else {
-                            rgb(0x6372dd)
-                        },
-                    );
-                    text(
-                        ui,
-                        rect(bar.left(), bar.bottom() + 3., bar.width(), 17.),
-                        &format!("{} free", size(avail)),
-                        font(11.5),
-                        t.muted,
-                    )
-                }
-                if res.clicked() {
-                    *a = Action::Go(path.clone())
-                }
-                if res.middle_clicked() {
-                    *a = Action::Tab(path.clone())
-                }
-                if let Some(v) = &self.drag {
-                    if res.contains_pointer() && ui.input(|i| i.pointer.any_released()) {
-                        *a = Action::Transfer(v.clone(), path.clone())
-                    }
-                }
-                res.context_menu(|ui| {
-                    if ui.button("Open in new tab").clicked() {
-                        *a = Action::Tab(path.clone());
-                        ui.close()
-                    }
-                    if ui
-                        .button(if pin { "Unpin" } else { "Pin folder" })
-                        .clicked()
-                    {
-                        *a = Action::Pin(path.clone());
-                        ui.close()
-                    }
-                });
-                res.on_hover_text(path.display().to_string());
-            };
-            label(ui, "PLACES");
-            for (name, path) in &self.places {
-                row(
-                    ui,
-                    path,
-                    name,
-                    match *name {
-                        "Home" => ic::HOUSE,
-                        "Desktop" => ic::DESKTOP,
-                        "Documents" => ic::FILE_TEXT,
-                        "Downloads" => ic::DOWNLOAD_SIMPLE,
-                        "Pictures" => ic::IMAGE,
-                        "Music" => ic::MUSIC_NOTES,
-                        _ => ic::FILM_STRIP,
-                    },
-                    false,
-                    None,
-                )
-            }
-            label(ui, "PINNED");
-            if self.prefs.pins.is_empty() {
-                let (rr, res) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::click());
-                if res.hovered() {
-                    ui.painter().rect_filled(rr, 6., t.line);
-                }
-                center(
-                    ui,
-                    rect(rr.left() + 7., rr.top(), 26., 34.),
-                    ic::PLUS,
-                    17.,
-                    t.muted,
-                );
-                text(
-                    ui,
-                    rr.translate(vec2(40., 0.)),
-                    "Pin this folder",
-                    font(13.5),
-                    t.muted,
-                );
-                if res.clicked() {
-                    pin_this = true
-                }
-            }
-            for path in &self.prefs.pins {
-                row(ui, path, &basename(path), ic::PUSH_PIN, true, None)
-            }
-            label(ui, "DRIVES");
-            for (path, free) in &self.drives {
-                let drive = path.display().to_string();
-                row(
-                    ui,
-                    path,
-                    &format!("Drive {}", drive.trim_end_matches('\\')),
-                    ic::HARD_DRIVE,
-                    false,
-                    *free,
-                )
-            }
-            if pin_this {
-                *a = Action::Pin(self.p().path.clone());
-            }
-        });
-    }
-
     pub fn dialogs(&mut self, ctx: &Context) {
         let Some(mut d) = self.dialog.take() else {
             return;
@@ -904,6 +551,7 @@ impl App {
                 changed|=ui.checkbox(&mut self.prefs.sidebar,"Show sidebar").changed();
                 changed|=ui.checkbox(&mut self.prefs.preview,"Show preview pane").changed();
                 changed|=ui.checkbox(&mut self.prefs.compact,"Compact file rows").changed();
+                if ui.button("Reset pane width").clicked(){self.prefs.width=0.;changed=true}
                 if ui.checkbox(&mut self.prefs.manual_preview,"Only load previews when I press Space").changed(){changed=true;self.depot.cancel_pending()}
                 ui.add_enabled_ui(!self.prefs.manual_preview,|ui|{
                     if ui.checkbox(&mut self.prefs.thumbnails,"Generate thumbnails for visible grid items").changed(){changed=true;self.depot.cancel_pending()}
@@ -938,7 +586,7 @@ impl App {
 fn primary(ui: &mut Ui, s: &str, danger: bool) -> bool {
     ui.add(
         Button::new(RichText::new(s).color(Color32::WHITE))
-            .fill(if danger { rgb(0xc73a44) } else { rgb(0x4958d5) })
+            .fill(if danger { rgb(0xc73a44) } else { rgb(0x0067c0) })
             .min_size(vec2(92., 34.)),
     )
     .clicked()
@@ -966,9 +614,9 @@ fn listing(
     let mut r = ui.max_rect();
     let w = r.width();
     let x = r.left() + 16.;
-    let date_w = if w >= 505. { 155. } else { 0. };
-    let size_w = if w >= 325. { 84. } else { 0. };
-    let type_w = if w >= 645. { 86. } else { 0. };
+    let date_w = if w >= 466. { 147. } else { 0. };
+    let size_w = if w >= 311. { 78. } else { 0. };
+    let type_w = if w >= 590. { 88. } else { 0. };
     let size_x = r.right() - size_w - 13.;
     let type_x = size_x - type_w;
     let date_x = type_x - date_w;
@@ -977,7 +625,7 @@ fn listing(
     let grid = p.grid;
     if !grid {
         let header = rect(r.left(), r.top(), r.width(), 33.);
-        line(ui, header, t.stage);
+        line(ui, header, t.bg);
         line(ui, rect(r.left(), header.bottom(), w, 1.), t.line);
         for (s, label, x, width) in [
             (Sort::Name, "Name", x, name_w),
@@ -989,6 +637,9 @@ fn listing(
                 continue;
             }
             let rr = rect(x, r.top(), width, 33.);
+            if s != Sort::Name {
+                line(ui, rect(x - 9., r.top() + 7., 1., 19.), t.line)
+            }
             let res = ui
                 .interact(rr, ui.id().with(label), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
@@ -1021,10 +672,7 @@ fn listing(
     }
     if p.items.is_empty() {
         if p.loading() {
-            ui.put(
-                Rect::from_center_size(r.center(), vec2(24., 24.)),
-                Spinner::new(),
-            );
+            loading_ring(ui, r.center(), 10., t.accent);
         } else {
             let s = if let Some(e) = &p.error {
                 format!("Cannot open this folder\n{e}")
@@ -1064,9 +712,9 @@ fn listing(
     } else if recursive {
         53.
     } else if compact {
-        29.
+        24.
     } else {
-        39.
+        30.
     };
     let mut inner = child(ui, "scroll", r);
     let rows = p.items.len().div_ceil(cols);
@@ -1149,7 +797,7 @@ fn listing(
                 if selected || hovered || dropping {
                     ui.painter().rect_filled(
                         cell,
-                        7.,
+                        4.,
                         if selected || dropping {
                             t.active
                         } else {
@@ -1165,13 +813,7 @@ fn listing(
                         StrokeKind::Inside,
                     );
                 }
-                let c = if selected {
-                    t.accent
-                } else if e.hidden() {
-                    t.muted
-                } else {
-                    t.text
-                };
+                let c = if e.hidden() { t.muted } else { t.text };
                 if grid {
                     let ir = cell.shrink(8.);
                     let pic = rect(ir.left(), ir.top(), ir.width(), ir.height() - 31.);
@@ -1226,7 +868,7 @@ fn listing(
                         );
                     }
                     let cy = cell.center().y;
-                    let s = if compact { 17. } else { 21. };
+                    let s = if compact { 16. } else { 18. };
                     file_icon(
                         ui,
                         Rect::from_center_size(pos2(x + 11., cy), vec2(s, s)),
@@ -1236,20 +878,20 @@ fn listing(
                     text(
                         ui,
                         rect(
-                            x + 33.,
+                            x + 28.,
                             cy - if recursive { 22. } else { 13. },
-                            name_w - 33.,
+                            name_w - 28.,
                             26.,
                         ),
                         &e.name,
-                        if selected { bold(14.) } else { font(14.) },
+                        font(13.5),
                         c,
                     );
                     if recursive {
                         if let Some(parent) = e.path.parent() {
                             text(
                                 ui,
-                                rect(x + 33., cy + 2., name_w - 33., 20.),
+                                rect(x + 28., cy + 2., name_w - 28., 20.),
                                 &parent.display().to_string(),
                                 font(11.5),
                                 t.muted,
@@ -1268,7 +910,11 @@ fn listing(
                         }
                     };
                     col(date_x, date_w, &date(e.modified));
-                    let upper = e.ext.to_uppercase();
+                    let upper = if e.ext.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{} file", e.ext.to_uppercase())
+                    };
                     col(
                         type_x,
                         type_w,
