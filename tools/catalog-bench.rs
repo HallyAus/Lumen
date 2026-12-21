@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 // Run with tools/Measure-Catalog.ps1. The temporary manifest contains a
-// verified copy of src/catalog.rs from Git commit 8da9805.
+// verified copy of src/catalog.rs from Git commit d7f7d03.
 mod baseline {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/catalog-baseline.rs"));
 }

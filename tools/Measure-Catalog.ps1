@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    Compare the working tree's directory operations with commit 8da9805.
+    Compare the working tree's directory operations with commit d7f7d03.
 .DESCRIPTION
     From a Windows checkout with Git history and cached Rust dependencies,
     run .\tools\Measure-Catalog.ps1 in PowerShell 7. Add -CheckOnly to
@@ -14,7 +14,7 @@ param([switch]$CheckOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$revision = '8da9805714dedbaac2373453b12669f57a8a71ff'
+$revision = 'd7f7d034a85ad08bca4a269d85da2d38fa66548e'
 $blob = 'abc379160f9362f0f5bc62e61bdbd3608e4b8e7c'
 $target = Join-Path $root 'target'
 $evidence = Join-Path $root 'evidence'
@@ -32,7 +32,7 @@ try {
         }
     }
     $source = git show "$($revision):src/catalog.rs"
-    if ($LASTEXITCODE -ne 0) { throw 'The local Git history must contain commit 8da9805.' }
+    if ($LASTEXITCODE -ne 0) { throw 'The local Git history must contain commit d7f7d03.' }
     New-Item -ItemType Directory -Path $stage | Out-Null
     $owned = $true
     $baseline = Join-Path $stage 'catalog-baseline.rs'

@@ -1,6 +1,6 @@
 # Directory benchmark
 
-Run from the repository root in PowerShell 7 on Windows. Use a local drive, a checkout containing commit `8da9805` and the dependencies already cached by a normal release build.
+Run from the repository root in PowerShell 7 on Windows. Use a local drive, a checkout containing commit `d7f7d03` and the dependencies already cached by a normal release build.
 
 ```powershell
 .\tools\Measure-Catalog.ps1 -CheckOnly
