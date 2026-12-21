@@ -1,0 +1,29 @@
+[package]
+name = "lumen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Lumen file manager and quick viewer for Windows"
+
+[dependencies]
+eframe = {version="0.33.3",default-features=false,features=["default_fonts","glow","accesskit"]}
+raw-window-handle = "0.6"
+egui = "0.33.3"
+egui-phosphor = "0.11"
+glam = "0.30"
+image = {version="0.25",default-features=false,features=["bmp","gif","ico","jpeg","png","tiff","webp","pnm","tga"]}
+zip = {version="8.6.0",default-features=false,features=["deflate"]}
+resvg = {version="0.45",default-features=false}
+quick-xml = "0.38"
+serde = {version="1",features=["derive"]}
+serde_json = "1"
+chrono = {version="0.4",default-features=false,features=["clock"]}
+notify = "8.2"
+windows = {version="0.62.2", features=[
+"Data_Pdf","Foundation","Storage","Storage_Streams","Storage_FileProperties","Graphics_Imaging",
+"Win32_System_Variant","Win32_System_WinRT","Win32_Storage_FileSystem","Win32_Foundation","Win32_System_Com","Win32_System_DataExchange","Win32_System_Memory","Win32_System_Ole","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_UI_Input_KeyboardAndMouse","Win32_System_Registry","Win32_System_SystemServices","Win32_UI_Accessibility"
+]}
+
+[profile.release]
+strip = "symbols"
+opt-level = 3
