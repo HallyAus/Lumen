@@ -874,6 +874,24 @@ mod tests {
     }
 
     #[test]
+    fn worksheet_reads_cell_attributes_in_any_order() {
+        let sheet = Fixture::archive(
+            "xlsx",
+            &[
+                ("xl/sharedStrings.xml", "<sst><si><t>Qty</t></si></sst>"),
+                (
+                    "xl/worksheets/sheet1.xml",
+                    concat!(
+                        r#"<sheetData><row><c s="2" r="A1" t="s"><v>0</v></c>"#,
+                        r#"<c t="n" s="1" r="B1"><v>42</v></c></row></sheetData>"#,
+                    ),
+                ),
+            ],
+        );
+        assert!(sheet.body().contains("Qty  |  42"));
+    }
+
+    #[test]
     fn oversized_office_member_is_refused_before_decompression() {
         let doc = Fixture::archive(
             "docx",
