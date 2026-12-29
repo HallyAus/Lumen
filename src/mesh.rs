@@ -633,10 +633,11 @@ fn package(data: &[u8], mut remaining: u64) -> Result<Mesh> {
     }
     let mut names = HashMap::new();
     for (i, name) in archive.file_names().enumerate() {
+        let name = name.map_err(|_| INVALID)?;
         if name.ends_with('/') {
             continue;
         }
-        if names.insert(member_name("", name)?, i).is_some() {
+        if names.insert(member_name("", &name)?, i).is_some() {
             return Err(INVALID.into());
         }
     }

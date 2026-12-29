@@ -12,7 +12,7 @@ egui = "0.33.3"
 egui-phosphor = "0.11"
 glam = "0.30"
 image = {version="0.25",default-features=false,features=["bmp","gif","ico","jpeg","png","tiff","webp","pnm","tga"]}
-zip = {version="8.6.0",default-features=false,features=["deflate"]}
+zip = {version="9.0.5",default-features=false,features=["deflate"]}
 resvg = {version="0.45",default-features=false}
 quick-xml = "0.41"
 serde = {version="1",features=["derive"]}

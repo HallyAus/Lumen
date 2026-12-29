@@ -613,6 +613,7 @@ fn archive(path: &Path, ext: &str, size: u64) -> Result<Preview> {
                     result.push_str(&format!("… {} more entries", zip.len() - i));
                     break;
                 }
+                let name = name.map_err(message)?;
                 let mut chars = name.chars().filter(|c| !c.is_control());
                 result.extend(chars.by_ref().take(256));
                 if chars.next().is_some() {
@@ -830,6 +831,18 @@ mod tests {
         );
         let invalid = Fixture::new("zip", b"invalid");
         assert!(load(&invalid.0, 0, 256).is_err());
+    }
+
+    #[test]
+    fn zip_preview_preserves_unicode_and_lists_only_names() {
+        let zip = Fixture::archive(
+            "zip",
+            &[("caf\u{e9}/part.stl", "private model"), ("\u{8449}.txt", "private note")],
+        );
+        let text = zip.body();
+        assert!(text.contains("caf\u{e9}/part.stl"));
+        assert!(text.contains("\u{8449}.txt"));
+        assert!(!text.contains("private"));
     }
 
     #[test]
